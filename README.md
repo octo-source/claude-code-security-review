@@ -72,12 +72,12 @@ jobs:
           aws-region: us-east-2
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          claude-model: us.anthropic.claude-opus-4-8
           bedrock-opus-model: us.anthropic.claude-opus-4-8
           bedrock-sonnet-model: us.anthropic.claude-sonnet-4-6
+          bedrock-default-model: opus
 ```
 
-The action also works with AWS credentials configured by an earlier workflow step, such as `aws-actions/configure-aws-credentials`; in that case omit the `aws-access-key-id`, `aws-secret-access-key`, and `aws-session-token` inputs.
+If `claude-model` is omitted for Bedrock, `bedrock-default-model` chooses either `bedrock-opus-model` or `bedrock-sonnet-model`. The action also works with AWS credentials configured by an earlier workflow step, such as `aws-actions/configure-aws-credentials`; in that case omit the `aws-access-key-id`, `aws-secret-access-key`, and `aws-session-token` inputs.
 
 ## Security Considerations
 
@@ -97,10 +97,11 @@ This action is not hardened against prompt injection attacks and should only be 
 | `aws-region` | AWS region for Bedrock requests. | `us-east-1` | No |
 | `bedrock-opus-model` | Bedrock inference profile or model ID used for the Opus default when `claude-provider` is `bedrock`. | `us.anthropic.claude-opus-4-8` | No |
 | `bedrock-sonnet-model` | Bedrock inference profile or model ID used for the Sonnet default when `claude-provider` is `bedrock`. | `us.anthropic.claude-sonnet-4-6` | No |
+| `bedrock-default-model` | Bedrock model family used when `claude-model` is unset: `opus` or `sonnet`. | `opus` | No |
 | `comment-pr` | Whether to comment on PRs with findings | `true` | No |
 | `upload-results` | Whether to upload results as artifacts | `true` | No |
 | `exclude-directories` | Comma-separated list of directories to exclude from scanning | None | No |
-| `claude-model` | Claude [model name](https://docs.anthropic.com/en/docs/about-claude/models/overview#model-names) to use. Use a Bedrock model or inference profile ID when `claude-provider` is `bedrock`. Defaults to Opus 4.1 for Anthropic API and the configured `bedrock-opus-model` for Bedrock. | Provider default | No |
+| `claude-model` | Claude [model name](https://docs.anthropic.com/en/docs/about-claude/models/overview#model-names) to use. Use a Bedrock model or inference profile ID when `claude-provider` is `bedrock`. Defaults to Opus 4.1 for Anthropic API and the configured Bedrock default model for Bedrock. | Provider default | No |
 | `claudecode-timeout` | Timeout for ClaudeCode analysis in minutes | `20` | No |
 | `run-every-commit` | Run ClaudeCode on every commit (skips cache check). Warning: May increase false positives on PRs with many commits. | `false` | No |
 | `false-positive-filtering-instructions` | Path to custom false positive filtering instructions text file | None | No |

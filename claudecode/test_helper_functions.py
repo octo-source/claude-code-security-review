@@ -144,6 +144,32 @@ class TestHelperFunctions:
                 model='us.anthropic.claude-sonnet-4-6',
                 custom_filtering_instructions=None
             )
+
+    @patch('claudecode.github_action_audit.FindingsFilter')
+    def test_initialize_findings_filter_with_bedrock_default_sonnet(self, mock_filter):
+        """Test initializing findings filter with Bedrock Sonnet as the default."""
+        mock_filter_instance = MagicMock()
+        mock_filter.return_value = mock_filter_instance
+
+        with patch.dict(os.environ, {
+            'ENABLE_CLAUDE_FILTERING': 'true',
+            'CLAUDE_PROVIDER': 'bedrock',
+            'AWS_ACCESS_KEY_ID': 'test-access-key',
+            'AWS_SECRET_ACCESS_KEY': 'test-secret-key',
+            'BEDROCK_DEFAULT_MODEL': 'sonnet',
+            'ANTHROPIC_DEFAULT_SONNET_MODEL': 'us.anthropic.claude-sonnet-4-6',
+        }, clear=True):
+            result = initialize_findings_filter()
+
+            assert result == mock_filter_instance
+            mock_filter.assert_called_once_with(
+                use_hard_exclusions=True,
+                use_claude_filtering=True,
+                api_key=None,
+                provider='bedrock',
+                model='us.anthropic.claude-sonnet-4-6',
+                custom_filtering_instructions=None
+            )
     
     @patch('claudecode.github_action_audit.FindingsFilter')
     def test_initialize_findings_filter_without_claude(self, mock_simple_filter):

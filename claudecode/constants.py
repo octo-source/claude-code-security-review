@@ -10,6 +10,7 @@ BEDROCK_PROVIDER = 'bedrock'
 DEFAULT_ANTHROPIC_MODEL = 'claude-opus-4-1-20250805'
 DEFAULT_BEDROCK_OPUS_MODEL = 'us.anthropic.claude-opus-4-8'
 DEFAULT_BEDROCK_SONNET_MODEL = 'us.anthropic.claude-sonnet-4-6'
+DEFAULT_BEDROCK_MODEL_FAMILY = 'opus'
 
 
 def get_claude_provider() -> str:
@@ -30,9 +31,34 @@ def get_default_claude_model() -> str:
         return configured_model
 
     if is_bedrock_provider():
-        return os.environ.get('ANTHROPIC_DEFAULT_OPUS_MODEL') or DEFAULT_BEDROCK_OPUS_MODEL
+        return get_default_bedrock_model()
 
     return DEFAULT_ANTHROPIC_MODEL
+
+
+def get_default_bedrock_model_family() -> str:
+    """Return the configured default Bedrock model family."""
+    model_family = os.environ.get(
+        'BEDROCK_DEFAULT_MODEL',
+        DEFAULT_BEDROCK_MODEL_FAMILY
+    ).strip().lower()
+    if model_family in ('opus', 'sonnet'):
+        return model_family
+    return DEFAULT_BEDROCK_MODEL_FAMILY
+
+
+def get_default_bedrock_model() -> str:
+    """Return the configured Bedrock model for the selected default family."""
+    if get_default_bedrock_model_family() == 'sonnet':
+        return (
+            os.environ.get('ANTHROPIC_DEFAULT_SONNET_MODEL')
+            or DEFAULT_BEDROCK_SONNET_MODEL
+        )
+
+    return (
+        os.environ.get('ANTHROPIC_DEFAULT_OPUS_MODEL')
+        or DEFAULT_BEDROCK_OPUS_MODEL
+    )
 
 
 def has_bedrock_credentials() -> bool:

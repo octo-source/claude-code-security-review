@@ -63,6 +63,11 @@ inputs:
     required: false
     default: 'us.anthropic.claude-sonnet-4-6'
 
+  bedrock-default-model:
+    description: 'Bedrock model family to use when claude-model is unset: opus or sonnet'
+    required: false
+    default: 'opus'
+
   claude-model:
     description: 'Claude model to use for security analysis. Use a Bedrock model or inference profile ID when claude-provider is bedrock.'
     required: false
@@ -224,6 +229,7 @@ runs:
         INPUT_AWS_REGION: ${{ inputs.aws-region }}
         BEDROCK_OPUS_MODEL: ${{ inputs.bedrock-opus-model }}
         BEDROCK_SONNET_MODEL: ${{ inputs.bedrock-sonnet-model }}
+        BEDROCK_DEFAULT_MODEL: ${{ inputs.bedrock-default-model }}
         ENABLE_CLAUDE_FILTERING: 'true' 
         EXCLUDE_DIRECTORIES: ${{ inputs.exclude-directories }}
         FALSE_POSITIVE_FILTERING_INSTRUCTIONS: ${{ inputs.false-positive-filtering-instructions }}
@@ -245,6 +251,15 @@ runs:
           exit 0
         fi
 
+        has_aws_bedrock_credentials() {
+          { [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; } ||
+            [ -n "${AWS_PROFILE:-}" ] ||
+            [ -n "${AWS_WEB_IDENTITY_TOKEN_FILE:-}" ] ||
+            [ -n "${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI:-}" ] ||
+            [ -n "${AWS_CONTAINER_CREDENTIALS_FULL_URI:-}" ] ||
+            [ -n "${AWS_BEARER_TOKEN_BEDROCK:-}" ]
+        }
+
         CLAUDE_PROVIDER="$(echo "${CLAUDE_PROVIDER:-anthropic}" | tr '[:upper:]' '[:lower:]')"
         case "$CLAUDE_PROVIDER" in
           anthropic|bedrock)
@@ -257,6 +272,16 @@ runs:
         
         if [ "$CLAUDE_PROVIDER" = "bedrock" ]; then
           export CLAUDE_CODE_USE_BEDROCK=1
+          BEDROCK_DEFAULT_MODEL="$(echo "${BEDROCK_DEFAULT_MODEL:-opus}" | tr '[:upper:]' '[:lower:]')"
+          case "$BEDROCK_DEFAULT_MODEL" in
+            opus|sonnet)
+              ;;
+            *)
+              echo "::error::Unsupported bedrock-default-model '$BEDROCK_DEFAULT_MODEL'. Use 'opus' or 'sonnet'."
+              exit 1
+              ;;
+          esac
+          export BEDROCK_DEFAULT_MODEL
 
           if [ -n "$INPUT_AWS_ACCESS_KEY_ID" ]; then
             export AWS_ACCESS_KEY_ID="$INPUT_AWS_ACCESS_KEY_ID"
@@ -274,10 +299,14 @@ runs:
           export ANTHROPIC_DEFAULT_OPUS_MODEL="$BEDROCK_OPUS_MODEL"
           export ANTHROPIC_DEFAULT_SONNET_MODEL="$BEDROCK_SONNET_MODEL"
           if [ -z "$CLAUDE_MODEL" ]; then
-            export CLAUDE_MODEL="$BEDROCK_OPUS_MODEL"
+            if [ "$BEDROCK_DEFAULT_MODEL" = "sonnet" ]; then
+              export CLAUDE_MODEL="$BEDROCK_SONNET_MODEL"
+            else
+              export CLAUDE_MODEL="$BEDROCK_OPUS_MODEL"
+            fi
           fi
 
-          if { [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; } && [ -z "${AWS_PROFILE:-}" ] && [ -z "${AWS_WEB_IDENTITY_TOKEN_FILE:-}" ] && [ -z "${AWS_BEARER_TOKEN_BEDROCK:-}" ]; then
+          if ! has_aws_bedrock_credentials; then
             echo "::error::AWS Bedrock credentials are not set. Provide aws-access-key-id/aws-secret-access-key, configure AWS credentials before this action, or set AWS_BEARER_TOKEN_BEDROCK."
             exit 1
           fi
@@ -286,7 +315,7 @@ runs:
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::error::ANTHROPIC_API_KEY is not set. Please provide the claude-api-key input to the action."
             echo "Example usage:"
-            echo "  - uses: anthropics/claude-code-security-reviewer@main"
+            echo "  - uses: anthropics/claude-code-security-review@main"
             echo "    with:"
             echo "      claude-api-key: \$\{{ secrets.ANTHROPIC_API_KEY }}"
             exit 1
@@ -308,7 +337,7 @@ runs:
         echo "Claude provider: $CLAUDE_PROVIDER"
         echo "ANTHROPIC_API_KEY set: $(if [ -n "$ANTHROPIC_API_KEY" ]; then echo 'Yes'; else echo 'No'; fi)"
         echo "CLAUDE_CODE_USE_BEDROCK set: $(if [ -n "${CLAUDE_CODE_USE_BEDROCK:-}" ]; then echo 'Yes'; else echo 'No'; fi)"
-        echo "AWS credentials set: $(if { [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; } || [ -n "${AWS_PROFILE:-}" ] || [ -n "${AWS_WEB_IDENTITY_TOKEN_FILE:-}" ] || [ -n "${AWS_BEARER_TOKEN_BEDROCK:-}" ]; then echo 'Yes'; else echo 'No'; fi)"
+        echo "AWS credentials set: $(if has_aws_bedrock_credentials; then echo 'Yes'; else echo 'No'; fi)"
         echo "AWS region: ${AWS_REGION:-unset}"
         echo "Claude model: ${CLAUDE_MODEL:-default}"
         echo "GITHUB_REPOSITORY: $GITHUB_REPOSITORY"
