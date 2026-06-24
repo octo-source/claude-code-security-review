@@ -1,8 +1,8 @@
 """Unit tests for helper functions in github_action_audit module."""
 
-import pytest
 import os
-from unittest.mock import patch, MagicMock
+import pytest
+from unittest.mock import ANY, patch, MagicMock
 
 
 from claudecode.github_action_audit import (
@@ -115,6 +115,33 @@ class TestHelperFunctions:
                 use_hard_exclusions=True,
                 use_claude_filtering=True,
                 api_key='test-key-123',
+                provider='anthropic',
+                model=ANY,
+                custom_filtering_instructions=None
+            )
+
+    @patch('claudecode.github_action_audit.FindingsFilter')
+    def test_initialize_findings_filter_with_bedrock(self, mock_filter):
+        """Test initializing findings filter with Bedrock enabled."""
+        mock_filter_instance = MagicMock()
+        mock_filter.return_value = mock_filter_instance
+
+        with patch.dict(os.environ, {
+            'ENABLE_CLAUDE_FILTERING': 'true',
+            'CLAUDE_PROVIDER': 'bedrock',
+            'AWS_ACCESS_KEY_ID': 'test-access-key',
+            'AWS_SECRET_ACCESS_KEY': 'test-secret-key',
+            'CLAUDE_MODEL': 'us.anthropic.claude-sonnet-4-6',
+        }, clear=True):
+            result = initialize_findings_filter()
+
+            assert result == mock_filter_instance
+            mock_filter.assert_called_once_with(
+                use_hard_exclusions=True,
+                use_claude_filtering=True,
+                api_key=None,
+                provider='bedrock',
+                model='us.anthropic.claude-sonnet-4-6',
                 custom_filtering_instructions=None
             )
     

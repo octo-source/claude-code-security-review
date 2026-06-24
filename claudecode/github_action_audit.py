@@ -20,10 +20,14 @@ from claudecode.findings_filter import FindingsFilter
 from claudecode.json_parser import parse_json_with_fallbacks
 from claudecode.constants import (
     EXIT_CONFIGURATION_ERROR,
-    DEFAULT_CLAUDE_MODEL,
     EXIT_SUCCESS,
     EXIT_GENERAL_ERROR,
-    SUBPROCESS_TIMEOUT
+    SUBPROCESS_TIMEOUT,
+    ANTHROPIC_PROVIDER,
+    BEDROCK_PROVIDER,
+    get_claude_provider,
+    get_default_claude_model,
+    has_bedrock_credentials,
 )
 from claudecode.logger import get_logger
 
@@ -224,7 +228,7 @@ class SimpleClaudeRunner:
             cmd = [
                 'claude',
                 '--output-format', 'json',
-                '--model', DEFAULT_CLAUDE_MODEL,
+                '--model', get_default_claude_model(),
                 '--disallowed-tools', 'Bash(ps:*)'
             ]
             
@@ -323,9 +327,15 @@ class SimpleClaudeRunner:
             )
             
             if result.returncode == 0:
-                # Also check if API key is configured
-                api_key = os.environ.get('ANTHROPIC_API_KEY', '')
-                if not api_key:
+                provider = get_claude_provider()
+                if provider == BEDROCK_PROVIDER:
+                    if not has_bedrock_credentials():
+                        return False, (
+                            "AWS Bedrock credentials are not set. Provide AWS_ACCESS_KEY_ID "
+                            "and AWS_SECRET_ACCESS_KEY, AWS_BEARER_TOKEN_BEDROCK, AWS_PROFILE, "
+                            "or another AWS credential source."
+                        )
+                elif not os.environ.get('ANTHROPIC_API_KEY', ''):
                     return False, "ANTHROPIC_API_KEY environment variable is not set"
                 return True, ""
             else:
@@ -409,14 +419,18 @@ def initialize_findings_filter(custom_filtering_instructions: Optional[str] = No
     try:
         # Check if we should use Claude API filtering
         use_claude_filtering = os.environ.get('ENABLE_CLAUDE_FILTERING', 'false').lower() == 'true'
+        provider = get_claude_provider()
         api_key = os.environ.get('ANTHROPIC_API_KEY')
+        has_provider_credentials = api_key if provider == ANTHROPIC_PROVIDER else has_bedrock_credentials()
         
-        if use_claude_filtering and api_key:
+        if use_claude_filtering and has_provider_credentials:
             # Use full filtering with Claude API
             return FindingsFilter(
                 use_hard_exclusions=True,
                 use_claude_filtering=True,
                 api_key=api_key,
+                provider=provider,
+                model=get_default_claude_model(),
                 custom_filtering_instructions=custom_filtering_instructions
             )
         else:
