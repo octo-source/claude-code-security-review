@@ -121,6 +121,24 @@ class TestHelperFunctions:
             )
 
     @patch('claudecode.github_action_audit.FindingsFilter')
+    def test_initialize_findings_filter_ignores_blank_anthropic_api_key(self, mock_filter):
+        """Test blank Anthropic API keys do not enable Claude filtering."""
+        mock_filter_instance = MagicMock()
+        mock_filter.return_value = mock_filter_instance
+
+        with patch.dict(os.environ, {
+            'ENABLE_CLAUDE_FILTERING': 'true',
+            'ANTHROPIC_API_KEY': '   ',
+        }, clear=True):
+            result = initialize_findings_filter()
+
+            assert result == mock_filter_instance
+            mock_filter.assert_called_once_with(
+                use_hard_exclusions=True,
+                use_claude_filtering=False
+            )
+
+    @patch('claudecode.github_action_audit.FindingsFilter')
     def test_initialize_findings_filter_with_bedrock(self, mock_filter):
         """Test initializing findings filter with Bedrock enabled."""
         mock_filter_instance = MagicMock()

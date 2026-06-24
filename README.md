@@ -42,7 +42,7 @@ jobs:
           claude-api-key: ${{ secrets.CLAUDE_API_KEY }}
 ```
 
-### AWS Bedrock
+### AWS Bedrock With Static Credentials
 
 To run through Amazon Bedrock instead of an Anthropic API key, pass AWS credentials and select the Bedrock provider:
 
@@ -77,7 +77,45 @@ jobs:
           bedrock-default-model: opus
 ```
 
-If `claude-model` is omitted for Bedrock, `bedrock-default-model` chooses either `bedrock-opus-model` or `bedrock-sonnet-model`. The action also works with AWS credentials configured by an earlier workflow step, such as `aws-actions/configure-aws-credentials`; in that case omit the `aws-access-key-id`, `aws-secret-access-key`, and `aws-session-token` inputs.
+### AWS Bedrock With OIDC
+
+For short-lived credentials, configure AWS before this action and omit the static key inputs:
+
+```yaml
+name: Security Review
+
+permissions:
+  pull-requests: write
+  contents: read
+  id-token: write
+
+on:
+  pull_request:
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_BEDROCK_ROLE_TO_ASSUME }}
+          aws-region: us-east-2
+
+      - uses: anthropics/claude-code-security-review@main
+        with:
+          comment-pr: true
+          claude-provider: bedrock
+          bedrock-opus-model: us.anthropic.claude-opus-4-8
+          bedrock-sonnet-model: us.anthropic.claude-sonnet-4-6
+          bedrock-default-model: opus
+```
+
+If `claude-model` is omitted for Bedrock, `bedrock-default-model` chooses either `bedrock-opus-model` or `bedrock-sonnet-model`. If `aws-region` is omitted, the action preserves `AWS_REGION` or `AWS_DEFAULT_REGION` from an earlier workflow step and falls back to `us-east-1` only when no AWS region is configured.
 
 ## Security Considerations
 
@@ -94,7 +132,7 @@ This action is not hardened against prompt injection attacks and should only be 
 | `aws-access-key-id` | AWS access key ID for Bedrock. Optional when AWS credentials are already configured in the workflow. | None | No |
 | `aws-secret-access-key` | AWS secret access key for Bedrock. Optional when AWS credentials are already configured in the workflow. | None | No |
 | `aws-session-token` | AWS session token for temporary Bedrock credentials. | None | No |
-| `aws-region` | AWS region for Bedrock requests. | `us-east-1` | No |
+| `aws-region` | AWS region for Bedrock requests. When omitted, preserves `AWS_REGION` or `AWS_DEFAULT_REGION` and falls back to `us-east-1` only if no region is configured. | Existing AWS region or `us-east-1` | No |
 | `bedrock-opus-model` | Bedrock inference profile or model ID used for the Opus default when `claude-provider` is `bedrock`. | `us.anthropic.claude-opus-4-8` | No |
 | `bedrock-sonnet-model` | Bedrock inference profile or model ID used for the Sonnet default when `claude-provider` is `bedrock`. | `us.anthropic.claude-sonnet-4-6` | No |
 | `bedrock-default-model` | Bedrock model family used when `claude-model` is unset: `opus` or `sonnet`. | `opus` | No |

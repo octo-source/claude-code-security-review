@@ -421,7 +421,13 @@ def initialize_findings_filter(custom_filtering_instructions: Optional[str] = No
         use_claude_filtering = os.environ.get('ENABLE_CLAUDE_FILTERING', 'false').lower() == 'true'
         provider = get_claude_provider()
         api_key = os.environ.get('ANTHROPIC_API_KEY')
-        has_provider_credentials = api_key if provider == ANTHROPIC_PROVIDER else has_bedrock_credentials()
+        api_key = api_key.strip() if api_key else None
+        has_anthropic_credentials = bool(api_key)
+        has_provider_credentials = (
+            has_anthropic_credentials
+            if provider == ANTHROPIC_PROVIDER
+            else has_bedrock_credentials()
+        )
         
         if use_claude_filtering and has_provider_credentials:
             # Use full filtering with Claude API

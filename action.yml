@@ -49,9 +49,9 @@ inputs:
     default: ''
 
   aws-region:
-    description: 'AWS region for Bedrock requests'
+    description: 'AWS region for Bedrock requests. Preserves AWS_REGION/AWS_DEFAULT_REGION if omitted.'
     required: false
-    default: 'us-east-1'
+    default: ''
 
   bedrock-opus-model:
     description: 'Bedrock inference profile or model ID to use for Opus when claude-provider is bedrock'
@@ -295,6 +295,13 @@ runs:
           if [ -n "$INPUT_AWS_REGION" ]; then
             export AWS_REGION="$INPUT_AWS_REGION"
             export AWS_DEFAULT_REGION="$INPUT_AWS_REGION"
+          elif [ -n "${AWS_REGION:-}" ]; then
+            export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-$AWS_REGION}"
+          elif [ -n "${AWS_DEFAULT_REGION:-}" ]; then
+            export AWS_REGION="$AWS_DEFAULT_REGION"
+          else
+            export AWS_REGION="us-east-1"
+            export AWS_DEFAULT_REGION="us-east-1"
           fi
           export ANTHROPIC_DEFAULT_OPUS_MODEL="$BEDROCK_OPUS_MODEL"
           export ANTHROPIC_DEFAULT_SONNET_MODEL="$BEDROCK_SONNET_MODEL"
