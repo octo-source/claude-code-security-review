@@ -13,6 +13,8 @@ An AI-powered security review GitHub Action using Claude to analyze code changes
 
 ## Quick Start
 
+### Anthropic API
+
 Add this to your repository's `.github/workflows/security.yml`:
 
 ```yaml
@@ -40,6 +42,81 @@ jobs:
           claude-api-key: ${{ secrets.CLAUDE_API_KEY }}
 ```
 
+### AWS Bedrock With Static Credentials
+
+To run through Amazon Bedrock instead of an Anthropic API key, pass AWS credentials and select the Bedrock provider:
+
+```yaml
+name: Security Review
+
+permissions:
+  pull-requests: write
+  contents: read
+
+on:
+  pull_request:
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+
+      - uses: anthropics/claude-code-security-review@main
+        with:
+          comment-pr: true
+          claude-provider: bedrock
+          aws-region: us-east-2
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          bedrock-opus-model: us.anthropic.claude-opus-4-8
+          bedrock-sonnet-model: us.anthropic.claude-sonnet-4-6
+          bedrock-default-model: opus
+```
+
+### AWS Bedrock With OIDC
+
+For short-lived credentials, configure AWS before this action and omit the static key inputs:
+
+```yaml
+name: Security Review
+
+permissions:
+  pull-requests: write
+  contents: read
+  id-token: write
+
+on:
+  pull_request:
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_BEDROCK_ROLE_TO_ASSUME }}
+          aws-region: us-east-2
+
+      - uses: anthropics/claude-code-security-review@main
+        with:
+          comment-pr: true
+          claude-provider: bedrock
+          bedrock-opus-model: us.anthropic.claude-opus-4-8
+          bedrock-sonnet-model: us.anthropic.claude-sonnet-4-6
+          bedrock-default-model: opus
+```
+
+If `claude-model` is omitted for Bedrock, `bedrock-default-model` chooses either `bedrock-opus-model` or `bedrock-sonnet-model`. If `aws-region` is omitted, the action preserves `AWS_REGION` or `AWS_DEFAULT_REGION` from an earlier workflow step and falls back to `us-east-1` only when no AWS region is configured.
+
 ## Security Considerations
 
 This action is not hardened against prompt injection attacks and should only be used to review trusted PRs. We recommend [configuring your repository](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#controlling-changes-from-forks-to-workflows-in-public-repositories) to use the "Require approval for all external contributors" option to ensure workflows only run after a maintainer has reviewed the PR.
@@ -50,11 +127,19 @@ This action is not hardened against prompt injection attacks and should only be 
 
 | Input | Description | Default | Required |
 |-------|-------------|---------|----------|
-| `claude-api-key` | Anthropic Claude API key for security analysis. <br>*Note*: This API key needs to be enabled for both the Claude API and Claude Code usage. | None | Yes |
+| `claude-provider` | Claude provider to use: `anthropic` or `bedrock`. | `anthropic` | No |
+| `claude-api-key` | Anthropic Claude API key for security analysis. Required when `claude-provider` is `anthropic`. <br>*Note*: This API key needs to be enabled for both the Claude API and Claude Code usage. | None | No |
+| `aws-access-key-id` | AWS access key ID for Bedrock. Optional when AWS credentials are already configured in the workflow. | None | No |
+| `aws-secret-access-key` | AWS secret access key for Bedrock. Optional when AWS credentials are already configured in the workflow. | None | No |
+| `aws-session-token` | AWS session token for temporary Bedrock credentials. | None | No |
+| `aws-region` | AWS region for Bedrock requests. When omitted, preserves `AWS_REGION` or `AWS_DEFAULT_REGION` and falls back to `us-east-1` only if no region is configured. | Existing AWS region or `us-east-1` | No |
+| `bedrock-opus-model` | Bedrock inference profile or model ID used for the Opus default when `claude-provider` is `bedrock`. | `us.anthropic.claude-opus-4-8` | No |
+| `bedrock-sonnet-model` | Bedrock inference profile or model ID used for the Sonnet default when `claude-provider` is `bedrock`. | `us.anthropic.claude-sonnet-4-6` | No |
+| `bedrock-default-model` | Bedrock model family used when `claude-model` is unset: `opus` or `sonnet`. | `opus` | No |
 | `comment-pr` | Whether to comment on PRs with findings | `true` | No |
 | `upload-results` | Whether to upload results as artifacts | `true` | No |
 | `exclude-directories` | Comma-separated list of directories to exclude from scanning | None | No |
-| `claude-model` | Claude [model name](https://docs.anthropic.com/en/docs/about-claude/models/overview#model-names) to use. Defaults to Opus 4.1. | `claude-opus-4-1-20250805` | No |
+| `claude-model` | Claude [model name](https://docs.anthropic.com/en/docs/about-claude/models/overview#model-names) to use. Use a Bedrock model or inference profile ID when `claude-provider` is `bedrock`. Defaults to Opus 4.1 for Anthropic API and the configured Bedrock default model for Bedrock. | Provider default | No |
 | `claudecode-timeout` | Timeout for ClaudeCode analysis in minutes | `20` | No |
 | `run-every-commit` | Run ClaudeCode on every commit (skips cache check). Warning: May increase false positives on PRs with many commits. | `false` | No |
 | `false-positive-filtering-instructions` | Path to custom false positive filtering instructions text file | None | No |

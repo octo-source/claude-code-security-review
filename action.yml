@@ -24,12 +24,52 @@ inputs:
     default: '20'
   
   claude-api-key:
-    description: 'Anthropic Claude API key for security analysis'
-    required: true
+    description: 'Anthropic Claude API key for security analysis. Required when claude-provider is anthropic.'
+    required: false
     default: ''
 
+  claude-provider:
+    description: 'Claude provider to use for security analysis: anthropic or bedrock'
+    required: false
+    default: 'anthropic'
+
+  aws-access-key-id:
+    description: 'AWS access key ID for Bedrock. Optional if AWS credentials are already configured in the workflow.'
+    required: false
+    default: ''
+
+  aws-secret-access-key:
+    description: 'AWS secret access key for Bedrock. Optional if AWS credentials are already configured in the workflow.'
+    required: false
+    default: ''
+
+  aws-session-token:
+    description: 'AWS session token for temporary Bedrock credentials'
+    required: false
+    default: ''
+
+  aws-region:
+    description: 'AWS region for Bedrock requests. Preserves AWS_REGION/AWS_DEFAULT_REGION if omitted.'
+    required: false
+    default: ''
+
+  bedrock-opus-model:
+    description: 'Bedrock inference profile or model ID to use for Opus when claude-provider is bedrock'
+    required: false
+    default: 'us.anthropic.claude-opus-4-8'
+
+  bedrock-sonnet-model:
+    description: 'Bedrock inference profile or model ID to use for Sonnet when claude-provider is bedrock'
+    required: false
+    default: 'us.anthropic.claude-sonnet-4-6'
+
+  bedrock-default-model:
+    description: 'Bedrock model family to use when claude-model is unset: opus or sonnet'
+    required: false
+    default: 'opus'
+
   claude-model:
-    description: 'Claude model to use for security analysis (e.g., claude-sonnet-4-20250514)'
+    description: 'Claude model to use for security analysis. Use a Bedrock model or inference profile ID when claude-provider is bedrock.'
     required: false
     default: ''
 
@@ -182,6 +222,14 @@ runs:
         GITHUB_REPOSITORY: ${{ github.repository }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         ANTHROPIC_API_KEY: ${{ inputs.claude-api-key }}
+        CLAUDE_PROVIDER: ${{ inputs.claude-provider }}
+        INPUT_AWS_ACCESS_KEY_ID: ${{ inputs.aws-access-key-id }}
+        INPUT_AWS_SECRET_ACCESS_KEY: ${{ inputs.aws-secret-access-key }}
+        INPUT_AWS_SESSION_TOKEN: ${{ inputs.aws-session-token }}
+        INPUT_AWS_REGION: ${{ inputs.aws-region }}
+        BEDROCK_OPUS_MODEL: ${{ inputs.bedrock-opus-model }}
+        BEDROCK_SONNET_MODEL: ${{ inputs.bedrock-sonnet-model }}
+        BEDROCK_DEFAULT_MODEL: ${{ inputs.bedrock-default-model }}
         ENABLE_CLAUDE_FILTERING: 'true' 
         EXCLUDE_DIRECTORIES: ${{ inputs.exclude-directories }}
         FALSE_POSITIVE_FILTERING_INSTRUCTIONS: ${{ inputs.false-positive-filtering-instructions }}
@@ -202,15 +250,83 @@ runs:
           echo "ClaudeCode only runs on pull requests, skipping"
           exit 0
         fi
+
+        has_aws_bedrock_credentials() {
+          { [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; } ||
+            [ -n "${AWS_PROFILE:-}" ] ||
+            [ -n "${AWS_WEB_IDENTITY_TOKEN_FILE:-}" ] ||
+            [ -n "${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI:-}" ] ||
+            [ -n "${AWS_CONTAINER_CREDENTIALS_FULL_URI:-}" ] ||
+            [ -n "${AWS_BEARER_TOKEN_BEDROCK:-}" ]
+        }
+
+        CLAUDE_PROVIDER="$(echo "${CLAUDE_PROVIDER:-anthropic}" | tr '[:upper:]' '[:lower:]')"
+        case "$CLAUDE_PROVIDER" in
+          anthropic|bedrock)
+            ;;
+          *)
+            echo "::error::Unsupported claude-provider '$CLAUDE_PROVIDER'. Use 'anthropic' or 'bedrock'."
+            exit 1
+            ;;
+        esac
         
-        # Validate API key is provided
-        if [ -z "$ANTHROPIC_API_KEY" ]; then
-          echo "::error::ANTHROPIC_API_KEY is not set. Please provide the claude-api-key input to the action."
-          echo "Example usage:"
-          echo "  - uses: anthropics/claude-code-security-reviewer@main"
-          echo "    with:"
-          echo "      claude-api-key: \$\{{ secrets.ANTHROPIC_API_KEY }}"
-          exit 1
+        if [ "$CLAUDE_PROVIDER" = "bedrock" ]; then
+          export CLAUDE_CODE_USE_BEDROCK=1
+          BEDROCK_DEFAULT_MODEL="$(echo "${BEDROCK_DEFAULT_MODEL:-opus}" | tr '[:upper:]' '[:lower:]')"
+          case "$BEDROCK_DEFAULT_MODEL" in
+            opus|sonnet)
+              ;;
+            *)
+              echo "::error::Unsupported bedrock-default-model '$BEDROCK_DEFAULT_MODEL'. Use 'opus' or 'sonnet'."
+              exit 1
+              ;;
+          esac
+          export BEDROCK_DEFAULT_MODEL
+
+          if [ -n "$INPUT_AWS_ACCESS_KEY_ID" ]; then
+            export AWS_ACCESS_KEY_ID="$INPUT_AWS_ACCESS_KEY_ID"
+          fi
+          if [ -n "$INPUT_AWS_SECRET_ACCESS_KEY" ]; then
+            export AWS_SECRET_ACCESS_KEY="$INPUT_AWS_SECRET_ACCESS_KEY"
+          fi
+          if [ -n "$INPUT_AWS_SESSION_TOKEN" ]; then
+            export AWS_SESSION_TOKEN="$INPUT_AWS_SESSION_TOKEN"
+          fi
+          if [ -n "$INPUT_AWS_REGION" ]; then
+            export AWS_REGION="$INPUT_AWS_REGION"
+            export AWS_DEFAULT_REGION="$INPUT_AWS_REGION"
+          elif [ -n "${AWS_REGION:-}" ]; then
+            export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-$AWS_REGION}"
+          elif [ -n "${AWS_DEFAULT_REGION:-}" ]; then
+            export AWS_REGION="$AWS_DEFAULT_REGION"
+          else
+            export AWS_REGION="us-east-1"
+            export AWS_DEFAULT_REGION="us-east-1"
+          fi
+          export ANTHROPIC_DEFAULT_OPUS_MODEL="$BEDROCK_OPUS_MODEL"
+          export ANTHROPIC_DEFAULT_SONNET_MODEL="$BEDROCK_SONNET_MODEL"
+          if [ -z "$CLAUDE_MODEL" ]; then
+            if [ "$BEDROCK_DEFAULT_MODEL" = "sonnet" ]; then
+              export CLAUDE_MODEL="$BEDROCK_SONNET_MODEL"
+            else
+              export CLAUDE_MODEL="$BEDROCK_OPUS_MODEL"
+            fi
+          fi
+
+          if ! has_aws_bedrock_credentials; then
+            echo "::error::AWS Bedrock credentials are not set. Provide aws-access-key-id/aws-secret-access-key, configure AWS credentials before this action, or set AWS_BEARER_TOKEN_BEDROCK."
+            exit 1
+          fi
+        else
+          # Validate API key is provided
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::ANTHROPIC_API_KEY is not set. Please provide the claude-api-key input to the action."
+            echo "Example usage:"
+            echo "  - uses: anthropics/claude-code-security-review@main"
+            echo "    with:"
+            echo "      claude-api-key: \$\{{ secrets.ANTHROPIC_API_KEY }}"
+            exit 1
+          fi
         fi
                 
         # Set timeout
@@ -225,7 +341,12 @@ runs:
         echo "Current directory: $(pwd)"
         echo "Python version: $(python --version)"
         echo "Claude CLI version: $(claude --version 2>&1 || echo 'Claude CLI not found')"
+        echo "Claude provider: $CLAUDE_PROVIDER"
         echo "ANTHROPIC_API_KEY set: $(if [ -n "$ANTHROPIC_API_KEY" ]; then echo 'Yes'; else echo 'No'; fi)"
+        echo "CLAUDE_CODE_USE_BEDROCK set: $(if [ -n "${CLAUDE_CODE_USE_BEDROCK:-}" ]; then echo 'Yes'; else echo 'No'; fi)"
+        echo "AWS credentials set: $(if has_aws_bedrock_credentials; then echo 'Yes'; else echo 'No'; fi)"
+        echo "AWS region: ${AWS_REGION:-unset}"
+        echo "Claude model: ${CLAUDE_MODEL:-default}"
         echo "GITHUB_REPOSITORY: $GITHUB_REPOSITORY"
         echo "PR_NUMBER: $PR_NUMBER"
         echo "Python path: $PYTHONPATH"

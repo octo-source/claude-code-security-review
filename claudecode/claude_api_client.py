@@ -8,9 +8,15 @@ from pathlib import Path
 
 from anthropic import Anthropic
 
+try:
+    from anthropic import AnthropicBedrock
+except ImportError:  # pragma: no cover - depends on optional SDK extras
+    AnthropicBedrock = None
+
 from claudecode.constants import (
-    DEFAULT_CLAUDE_MODEL, DEFAULT_TIMEOUT_SECONDS, DEFAULT_MAX_RETRIES,
-    RATE_LIMIT_BACKOFF_MAX, PROMPT_TOKEN_LIMIT,
+    DEFAULT_TIMEOUT_SECONDS, DEFAULT_MAX_RETRIES, RATE_LIMIT_BACKOFF_MAX,
+    PROMPT_TOKEN_LIMIT, ANTHROPIC_PROVIDER, BEDROCK_PROVIDER,
+    get_claude_provider, get_default_claude_model,
 )
 from claudecode.json_parser import parse_json_with_fallbacks
 from claudecode.logger import get_logger
@@ -24,6 +30,8 @@ class ClaudeAPIClient:
     def __init__(self, 
                  model: Optional[str] = None,
                  api_key: Optional[str] = None,
+                 provider: Optional[str] = None,
+                 aws_region: Optional[str] = None,
                  timeout_seconds: Optional[int] = None,
                  max_retries: Optional[int] = None):
         """Initialize Claude API client.
@@ -31,24 +39,43 @@ class ClaudeAPIClient:
         Args:
             model: Claude model to use
             api_key: Anthropic API key (if None, reads from ANTHROPIC_API_KEY env var)
+            provider: Claude provider, either anthropic or bedrock
+            aws_region: AWS region for Bedrock requests
             timeout_seconds: Request timeout in seconds
             max_retries: Maximum retry attempts for API calls
         """
-        self.model = model or DEFAULT_CLAUDE_MODEL
+        self.provider = (provider or get_claude_provider()).strip().lower()
+        if self.provider not in (ANTHROPIC_PROVIDER, BEDROCK_PROVIDER):
+            raise ValueError(f"Unsupported Claude provider: {self.provider}")
+
+        self.model = model or get_default_claude_model()
         self.timeout_seconds = timeout_seconds or DEFAULT_TIMEOUT_SECONDS
         self.max_retries = max_retries or DEFAULT_MAX_RETRIES
         
-        # Get API key from environment or parameter
-        self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
-        if not self.api_key:
-            raise ValueError(
-                "No Anthropic API key found. Please set ANTHROPIC_API_KEY environment variable "
-                "or provide api_key parameter."
-            )
-        
-        # Initialize Anthropic client
-        self.client = Anthropic(api_key=self.api_key)
-        logger.info("Claude API client initialized successfully")
+        if self.provider == BEDROCK_PROVIDER:
+            if AnthropicBedrock is None:
+                raise ValueError(
+                    "AWS Bedrock provider requires the Anthropic Python SDK with Bedrock support. "
+                    "Install with 'anthropic[bedrock]'."
+                )
+
+            client_kwargs = {}
+            resolved_region = aws_region or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+            if resolved_region:
+                client_kwargs["aws_region"] = resolved_region
+            self.api_key = None
+            self.client = AnthropicBedrock(**client_kwargs)
+            logger.info("Claude Bedrock client initialized successfully")
+        else:
+            self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
+            if not self.api_key:
+                raise ValueError(
+                    "No Anthropic API key found. Please set ANTHROPIC_API_KEY environment variable "
+                    "or provide api_key parameter."
+                )
+
+            self.client = Anthropic(api_key=self.api_key)
+            logger.info("Claude API client initialized successfully")
     
     def validate_api_access(self) -> Tuple[bool, str]:
         """Validate that API access is working.
@@ -57,9 +84,11 @@ class ClaudeAPIClient:
             Tuple of (success, error_message)
         """
         try:
-            # Simple test call to verify API access
+            # Simple test call to verify API access. Bedrock model access is
+            # region/model-specific, so validate the same model we will use.
+            validation_model = self.model if self.provider == BEDROCK_PROVIDER else "claude-3-5-haiku-20241022"
             self.client.messages.create(
-                model="claude-3-5-haiku-20241022",
+                model=validation_model,
                 max_tokens=10,
                 messages=[{"role": "user", "content": "Hello"}],
                 timeout=10
@@ -354,14 +383,16 @@ Respond with EXACTLY this JSON structure (no markdown, no code blocks):
             return False, "", error_msg
 
 
-def get_claude_api_client(model: str = DEFAULT_CLAUDE_MODEL,
+def get_claude_api_client(model: Optional[str] = None,
                          api_key: Optional[str] = None,
+                         provider: Optional[str] = None,
                          timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS) -> ClaudeAPIClient:
     """Convenience function to get Claude API client.
     
     Args:
         model: Claude model identifier
         api_key: Optional API key (reads from environment if not provided)
+        provider: Claude provider, either anthropic or bedrock
         timeout_seconds: API call timeout
         
     Returns:
@@ -370,7 +401,6 @@ def get_claude_api_client(model: str = DEFAULT_CLAUDE_MODEL,
     return ClaudeAPIClient(
         model=model,
         api_key=api_key,
+        provider=provider,
         timeout_seconds=timeout_seconds
     )
-
-

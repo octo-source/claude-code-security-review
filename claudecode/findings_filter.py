@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from claudecode.claude_api_client import ClaudeAPIClient
-from claudecode.constants import DEFAULT_CLAUDE_MODEL
+from claudecode.constants import get_claude_provider, get_default_claude_model
 from claudecode.logger import get_logger
 
 logger = get_logger(__name__)
@@ -161,7 +161,8 @@ class FindingsFilter:
                  use_hard_exclusions: bool = True,
                  use_claude_filtering: bool = True,
                  api_key: Optional[str] = None,
-                 model: str = DEFAULT_CLAUDE_MODEL,
+                 model: Optional[str] = None,
+                 provider: Optional[str] = None,
                  custom_filtering_instructions: Optional[str] = None):
         """Initialize findings filter.
         
@@ -170,10 +171,13 @@ class FindingsFilter:
             use_claude_filtering: Whether to use Claude API for filtering
             api_key: Anthropic API key for Claude filtering
             model: Claude model to use for filtering
+            provider: Claude provider, either anthropic or bedrock
             custom_filtering_instructions: Optional custom filtering instructions
         """
         self.use_hard_exclusions = use_hard_exclusions
         self.use_claude_filtering = use_claude_filtering
+        self.provider = provider or get_claude_provider()
+        self.model = model or get_default_claude_model()
         self.custom_filtering_instructions = custom_filtering_instructions
         
         # Initialize Claude client if filtering is enabled
@@ -181,8 +185,9 @@ class FindingsFilter:
         if self.use_claude_filtering:
             try:
                 self.claude_client = ClaudeAPIClient(
-                    model=model,
-                    api_key=api_key
+                    model=self.model,
+                    api_key=api_key,
+                    provider=self.provider
                 )
                 # Validate API access
                 valid, error = self.claude_client.validate_api_access()

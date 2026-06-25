@@ -3,9 +3,9 @@
 Unit tests for main function and full workflow.
 """
 
-import pytest
 import json
 import os
+import pytest
 from unittest.mock import Mock, patch
 from pathlib import Path
 
@@ -127,6 +127,8 @@ class TestMainFunction:
             assert call_kwargs['use_hard_exclusions'] is True
             assert call_kwargs['use_claude_filtering'] is True
             assert call_kwargs['api_key'] == 'test-api-key'
+            assert call_kwargs['provider'] == 'anthropic'
+            assert call_kwargs['model']
         
         # Reset mocks
         mock_full_filter_class.reset_mock()

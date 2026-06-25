@@ -10,7 +10,6 @@ from unittest.mock import Mock, patch
 from pathlib import Path
 
 from claudecode.github_action_audit import SimpleClaudeRunner
-from claudecode.constants import DEFAULT_CLAUDE_MODEL
 
 
 class TestSimpleClaudeRunner:
@@ -65,6 +64,61 @@ class TestSimpleClaudeRunner:
         
         assert success is False
         assert 'ANTHROPIC_API_KEY environment variable is not set' in error
+
+    @patch('subprocess.run')
+    def test_validate_claude_available_with_bedrock_credentials(self, mock_run):
+        """Test successful Claude validation with Bedrock credentials."""
+        mock_run.return_value = Mock(
+            returncode=0,
+            stdout='claude version 1.0.0',
+            stderr=''
+        )
+
+        with patch.dict(os.environ, {
+            'CLAUDE_PROVIDER': 'bedrock',
+            'AWS_ACCESS_KEY_ID': 'test-access-key',
+            'AWS_SECRET_ACCESS_KEY': 'test-secret-key',
+        }, clear=True):
+            runner = SimpleClaudeRunner()
+            success, error = runner.validate_claude_available()
+
+        assert success is True
+        assert error == ''
+
+    @patch('subprocess.run')
+    def test_validate_claude_available_with_bedrock_container_credentials(self, mock_run):
+        """Test Claude validation with Bedrock container credentials."""
+        mock_run.return_value = Mock(
+            returncode=0,
+            stdout='claude version 1.0.0',
+            stderr=''
+        )
+
+        with patch.dict(os.environ, {
+            'CLAUDE_PROVIDER': 'bedrock',
+            'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI': '/v2/credentials/test',
+        }, clear=True):
+            runner = SimpleClaudeRunner()
+            success, error = runner.validate_claude_available()
+
+        assert success is True
+        assert error == ''
+
+    @patch('subprocess.run')
+    def test_validate_claude_available_bedrock_missing_credentials(self, mock_run):
+        """Test Claude validation when Bedrock credentials are missing."""
+        mock_run.return_value = Mock(
+            returncode=0,
+            stdout='claude version 1.0.0',
+            stderr=''
+        )
+
+        with patch.dict(os.environ, {'CLAUDE_PROVIDER': 'bedrock'}, clear=True):
+            runner = SimpleClaudeRunner()
+            success, error = runner.validate_claude_available()
+
+        assert success is False
+        assert 'AWS Bedrock credentials are not set' in error
     
     @patch('subprocess.run')
     def test_validate_claude_available_not_installed(self, mock_run):
@@ -149,7 +203,10 @@ class TestSimpleClaudeRunner:
         )
         
         runner = SimpleClaudeRunner()
-        with patch('pathlib.Path.exists', return_value=True):
+        with patch.dict(os.environ, {
+            'CLAUDE_PROVIDER': 'bedrock',
+            'CLAUDE_MODEL': 'us.anthropic.claude-sonnet-4-6',
+        }, clear=True), patch('pathlib.Path.exists', return_value=True):
             success, error, results = runner.run_security_audit(
                 Path('/tmp/test'),
                 "test prompt"
@@ -166,11 +223,42 @@ class TestSimpleClaudeRunner:
         assert call_args[0][0] == [
             'claude',
             '--output-format', 'json',
-            '--model', DEFAULT_CLAUDE_MODEL,
+            '--model', 'us.anthropic.claude-sonnet-4-6',
             '--disallowed-tools', 'Bash(ps:*)'
         ]
         assert call_args[1]['input'] == 'test prompt'
         assert call_args[1]['cwd'] == Path('/tmp/test')
+
+    @patch('subprocess.run')
+    def test_run_security_audit_uses_bedrock_default_sonnet_model(self, mock_run):
+        """Test Bedrock Sonnet is used when selected as the default model family."""
+        mock_run.return_value = Mock(
+            returncode=0,
+            stdout='{"findings": []}',
+            stderr=''
+        )
+
+        runner = SimpleClaudeRunner()
+        with patch.dict(os.environ, {
+            'CLAUDE_PROVIDER': 'bedrock',
+            'BEDROCK_DEFAULT_MODEL': 'sonnet',
+            'ANTHROPIC_DEFAULT_SONNET_MODEL': 'us.anthropic.claude-sonnet-4-6',
+        }, clear=True), patch('pathlib.Path.exists', return_value=True):
+            success, error, results = runner.run_security_audit(
+                Path('/tmp/test'),
+                "test prompt"
+            )
+
+        assert success is True
+        assert error == ''
+        assert results['findings'] == []
+        call_args = mock_run.call_args
+        assert call_args[0][0] == [
+            'claude',
+            '--output-format', 'json',
+            '--model', 'us.anthropic.claude-sonnet-4-6',
+            '--disallowed-tools', 'Bash(ps:*)'
+        ]
     
     @patch('subprocess.run')
     def test_run_security_audit_large_prompt_warning(self, mock_run, capsys):
